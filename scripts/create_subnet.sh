@@ -25,7 +25,8 @@ case "$REGION" in us-east4|us-central1) ;; *) err "REGION must be us-east4 or us
 
 # 3. Format checks
 CIDR_RE='^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$'
-[-a-z0-9]{0,61}[a-z0-9]?$ ]] || err "bad subnet name '$SUBNET_NAME'"
+NAME_RE='^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$'
+[[ $SUBNET_NAME =~ $NAME_RE ]] || err "bad subnet name '$SUBNET_NAME'"
 [[ $IP_RANGE =~ $CIDR_RE ]] || err "IP_RANGE must look like 10.30.0.0/24"
 
 # 4. Optional secondary ranges, e.g. pods:10.31.0.0/16,services:10.32.0.0/20
@@ -36,7 +37,7 @@ if [[ -n $SECONDARY_RANGES ]]; then
   IFS=',' read -ra items <<< "$SECONDARY_RANGES"
   for item in "${items[@]}"; do
     name="${item%%:*}"; cidr="${item#*:}"
-    [-a-z0-9]*[a-z0-9]?$ ]] || err "bad secondary range name '$name'"
+    [[ $name =~ $NAME_RE ]] || err "bad secondary range name '$name'"
     [[ $cidr =~ $CIDR_RE ]] || err "bad secondary CIDR '$cidr' (use name:cidr)"
     SEC_CIDRS="${SEC_CIDRS:+$SEC_CIDRS,}$cidr"
   done
