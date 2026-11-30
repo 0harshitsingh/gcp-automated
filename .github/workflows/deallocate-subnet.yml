@@ -1,0 +1,74 @@
+name: 'Deallocate Subnet from Service Project (lab)'
+
+on:
+  workflow_dispatch:
+    inputs:
+      HOST_PROJECT:
+        required: true
+        type: choice
+        description: Host Project
+        options:
+          - host-prj-singh-lab
+      REGION:
+        required: true
+        type: choice
+        description: Region of the subnet
+        default: us-east4
+        options:
+          - us-east4
+          - us-central1
+      SUBNET_NAME:
+        required: true
+        type: string
+        description: "Subnet name in the host project"
+      SERVICE_PROJECT:
+        required: true
+        type: string
+        description: "Service project ID to remove access from"
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  HOST_PROJECT: ${{ inputs.HOST_PROJECT }}
+  REGION: ${{ inputs.REGION }}
+  SUBNET_NAME: ${{ inputs.SUBNET_NAME }}
+  SERVICE_PROJECT: ${{ inputs.SERVICE_PROJECT }}
+
+jobs:
+  dry_run:
+    name: "DryRun-${{ inputs.SUBNET_NAME }}"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: auth
+        name: Authenticate to Google Cloud (read-only SA)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.WIF_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Validation and dry run
+        run: |
+          chmod +x ./scripts/deallocate_subnet.sh
+          ./scripts/deallocate_subnet.sh
+
+  apply:
+    name: "Apply-${{ inputs.SUBNET_NAME }}"
+    needs: dry_run
+    runs-on: ubuntu-latest
+    environment: lab-approval
+    steps:
+      - uses: actions/checkout@v4
+      - id: auth
+        name: Authenticate to Google Cloud (share write SA)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.SHARE_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Remove the access
+        run: |
+          chmod +x ./scripts/deallocate_subnet.sh
+          ./scripts/deallocate_subnet.sh -x
