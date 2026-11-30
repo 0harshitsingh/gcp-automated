@@ -64,11 +64,13 @@ echo "Checking whether $SERVICE_PROJECT still uses $SUBNET_NAME..."
 check "VM instances"   gcloud compute instances list --project "$SERVICE_PROJECT"
 check "internal IPs"   gcloud compute addresses list --project "$SERVICE_PROJECT"
 check "forwarding rules (load balancers)" gcloud compute forwarding-rules list --project "$SERVICE_PROJECT"
-if gcloud services list --enabled --project "$SERVICE_PROJECT" \
-     --filter="config.name=container.googleapis.com" --format="value(config.name)" | grep -q container; then
+SVC_OUT=$(gcloud services list --enabled --project "$SERVICE_PROJECT" \
+  --filter="config.name=container.googleapis.com" --format="value(config.name)" 2>&1) \
+  || err "could not check whether the GKE API is enabled in $SERVICE_PROJECT, so the cluster check cannot run: $SVC_OUT"
+if grep -q container <<< "$SVC_OUT"; then
   check "GKE clusters" gcloud container clusters list --project "$SERVICE_PROJECT"
 else
-  echo "GKE API not enabled in $SERVICE_PROJECT, skipping cluster check"
+  echo "GKE API is not enabled in $SERVICE_PROJECT, so there are no clusters to check"
 fi
 if (( IN_USE )); then
   echo "Delete or move those resources first, then run this again."

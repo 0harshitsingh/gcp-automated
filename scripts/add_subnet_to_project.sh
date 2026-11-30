@@ -90,16 +90,16 @@ for RAW in "${PROJECTS[@]}"; do
   # 7. Who needs access to the subnet
   MEMBERS=("serviceAccount:${PN}@cloudservices.gserviceaccount.com")
   if [[ $GKE_ACCESS == yes ]]; then
-    if gcloud services list --enabled --project "$P" \
-         --filter="config.name=container.googleapis.com" --format="value(config.name)" 2>/dev/null \
-         | grep -q container; then
+    SVC_OUT=$(gcloud services list --enabled --project "$P" \
+      --filter="config.name=container.googleapis.com" --format="value(config.name)" 2>&1) \
+      || { echo "Error: could not check whether the GKE API is enabled in $P: $SVC_OUT"; RC=1; continue; }
+    if grep -q container <<< "$SVC_OUT"; then
       MEMBERS+=("serviceAccount:service-${PN}@container-engine-robot.iam.gserviceaccount.com")
     else
-      echo "Warning: GKE API is not enabled in $P (or cannot be checked); skipping the GKE service account."
+      echo "Warning: GKE API is not enabled in $P, so the GKE service account does not exist yet. Enable it and run this again."
     fi
   fi
 
-  # 8. Grant networkUser on the subnet
   for M in "${MEMBERS[@]}"; do
     if has_binding "$M"; then
       echo "Already allowed: $M"
