@@ -1,0 +1,120 @@
+name: 'Create Firewall Rule (lab)'
+
+on:
+  workflow_dispatch:
+    inputs:
+      HOST_PROJECT:
+        required: true
+        type: choice
+        description: Host Project
+        options:
+          - host-prj-singh-lab
+      NETWORK:
+        required: true
+        type: choice
+        description: VPC Network
+        options:
+          - shared-vpc
+      FW_RULE_NAME:
+        required: true
+        type: string
+        description: Firewall rule name
+      DIRECTION:
+        required: true
+        type: choice
+        description: Traffic direction
+        options:
+          - ingress
+          - egress
+      PROTOCOL:
+        required: true
+        type: choice
+        description: Protocol
+        default: tcp
+        options:
+          - tcp
+          - udp
+          - icmp
+          - all
+      PORTS:
+        required: false
+        type: string
+        description: "Ports, comma-separated (e.g. 443,8000-8006). tcp/udp only."
+      SOURCE_RANGES:
+        required: false
+        type: string
+        description: "Ingress source CIDRs (e.g. 10.10.0.0/24)"
+      DESTINATION_RANGES:
+        required: false
+        type: string
+        description: "Egress destination CIDRs"
+      TARGET_TAGS:
+        required: false
+        type: string
+        description: "Target tags, comma-separated. Blank = all instances."
+      PRIORITY:
+        required: false
+        type: string
+        description: "Priority 0-65535"
+        default: "1000"
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  HOST_PROJECT: ${{ inputs.HOST_PROJECT }}
+  NETWORK: ${{ inputs.NETWORK }}
+  FW_RULE_NAME: ${{ inputs.FW_RULE_NAME }}
+  DIRECTION: ${{ inputs.DIRECTION }}
+  PROTOCOL: ${{ inputs.PROTOCOL }}
+  PORTS: ${{ inputs.PORTS }}
+  SOURCE_RANGES: ${{ inputs.SOURCE_RANGES }}
+  DESTINATION_RANGES: ${{ inputs.DESTINATION_RANGES }}
+  TARGET_TAGS: ${{ inputs.TARGET_TAGS }}
+  PRIORITY: ${{ inputs.PRIORITY }}
+
+jobs:
+  dry_run:
+    name: "DryRun-${{ inputs.FW_RULE_NAME }}"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: auth
+        name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Setup Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Validation and dry run
+        run: |
+          chmod +x ./scripts/create_fw.sh
+          ./scripts/create_fw.sh
+
+  apply:
+    name: "Apply-${{ inputs.FW_RULE_NAME }}"
+    needs: dry_run
+    runs-on: ubuntu-latest
+    environment: lab-approval
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: auth
+        name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Setup Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Create the rule
+        run: |
+          chmod +x ./scripts/create_fw.sh
+          ./scripts/create_fw.sh -x
