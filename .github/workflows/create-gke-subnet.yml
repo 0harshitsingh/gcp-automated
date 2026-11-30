@@ -1,4 +1,4 @@
-name: 'Create Subnet (lab)'
+name: 'Create GKE Subnet (lab)'
 
 on:
   workflow_dispatch:
@@ -18,7 +18,7 @@ on:
       SUBNET_NAME:
         required: true
         type: string
-        description: Subnet name
+        description: "GKE subnet name (e.g. gke-dev-subnet)"
       REGION:
         required: true
         type: choice
@@ -27,14 +27,18 @@ on:
         options:
           - us-east4
           - us-central1
-      IP_RANGE:
+      NODE_RANGE:
         required: true
         type: string
-        description: "Primary range, e.g. 10.30.0.0/24"
-      SECONDARY_RANGES:
-        required: false
+        description: "Node (primary) range, e.g. 10.30.0.0/24"
+      POD_RANGE:
+        required: true
         type: string
-        description: "Optional name:cidr list, e.g. pods:10.31.0.0/16,services:10.32.0.0/20"
+        description: "Pods secondary range, e.g. 10.31.0.0/16"
+      SERVICE_RANGE:
+        required: true
+        type: string
+        description: "Services secondary range, e.g. 10.32.0.0/20"
       PRIVATE_GOOGLE_ACCESS:
         required: false
         type: choice
@@ -53,8 +57,9 @@ env:
   NETWORK: ${{ inputs.NETWORK }}
   SUBNET_NAME: ${{ inputs.SUBNET_NAME }}
   REGION: ${{ inputs.REGION }}
-  IP_RANGE: ${{ inputs.IP_RANGE }}
-  SECONDARY_RANGES: ${{ inputs.SECONDARY_RANGES }}
+  NODE_RANGE: ${{ inputs.NODE_RANGE }}
+  POD_RANGE: ${{ inputs.POD_RANGE }}
+  SERVICE_RANGE: ${{ inputs.SERVICE_RANGE }}
   PRIVATE_GOOGLE_ACCESS: ${{ inputs.PRIVATE_GOOGLE_ACCESS }}
 
 jobs:
@@ -76,8 +81,8 @@ jobs:
 
       - name: Validation and dry run
         run: |
-          chmod +x ./scripts/create_subnet.sh
-          ./scripts/create_subnet.sh
+          chmod +x ./scripts/create_gke_subnet.sh
+          ./scripts/create_gke_subnet.sh
 
   apply:
     name: "Apply-${{ inputs.SUBNET_NAME }}"
@@ -97,7 +102,7 @@ jobs:
       - name: Setup Cloud SDK
         uses: google-github-actions/setup-gcloud@v2
 
-      - name: Create the subnet
+      - name: Create the GKE subnet
         run: |
-          chmod +x ./scripts/create_subnet.sh
-          ./scripts/create_subnet.sh -x
+          chmod +x ./scripts/create_gke_subnet.sh
+          ./scripts/create_gke_subnet.sh -x
