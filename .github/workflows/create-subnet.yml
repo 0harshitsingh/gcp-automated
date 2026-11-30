@@ -1,0 +1,103 @@
+name: 'Create Subnet (lab)'
+
+on:
+  workflow_dispatch:
+    inputs:
+      HOST_PROJECT:
+        required: true
+        type: choice
+        description: Host Project
+        options:
+          - host-prj-singh-lab
+      NETWORK:
+        required: true
+        type: choice
+        description: VPC Network
+        options:
+          - shared-vpc
+      SUBNET_NAME:
+        required: true
+        type: string
+        description: Subnet name
+      REGION:
+        required: true
+        type: choice
+        description: Region
+        default: us-east4
+        options:
+          - us-east4
+          - us-central1
+      IP_RANGE:
+        required: true
+        type: string
+        description: "Primary range, e.g. 10.30.0.0/24"
+      SECONDARY_RANGES:
+        required: false
+        type: string
+        description: "Optional name:cidr list, e.g. pods:10.31.0.0/16,services:10.32.0.0/20"
+      PRIVATE_GOOGLE_ACCESS:
+        required: false
+        type: choice
+        description: Private Google Access
+        default: 'yes'
+        options:
+          - 'yes'
+          - 'no'
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  HOST_PROJECT: ${{ inputs.HOST_PROJECT }}
+  NETWORK: ${{ inputs.NETWORK }}
+  SUBNET_NAME: ${{ inputs.SUBNET_NAME }}
+  REGION: ${{ inputs.REGION }}
+  IP_RANGE: ${{ inputs.IP_RANGE }}
+  SECONDARY_RANGES: ${{ inputs.SECONDARY_RANGES }}
+  PRIVATE_GOOGLE_ACCESS: ${{ inputs.PRIVATE_GOOGLE_ACCESS }}
+
+jobs:
+  dry_run:
+    name: "DryRun-${{ inputs.SUBNET_NAME }}"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: auth
+        name: Authenticate to Google Cloud (read-only SA)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.WIF_SA }}
+
+      - name: Setup Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Validation and dry run
+        run: |
+          chmod +x ./scripts/create_subnet.sh
+          ./scripts/create_subnet.sh
+
+  apply:
+    name: "Apply-${{ inputs.SUBNET_NAME }}"
+    needs: dry_run
+    runs-on: ubuntu-latest
+    environment: lab-approval
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: auth
+        name: Authenticate to Google Cloud (subnet write SA)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.SUBNET_SA }}
+
+      - name: Setup Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Create the subnet
+        run: |
+          chmod +x ./scripts/create_subnet.sh
+          ./scripts/create_subnet.sh -x
