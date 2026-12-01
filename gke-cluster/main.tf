@@ -28,6 +28,14 @@ resource "google_container_cluster" "gke" {
   remove_default_node_pool = true
   initial_node_count       = 1
 
+  # The temporary default pool (deleted right after creation) must use the node
+  # service account too. Without this, GKE uses the default Compute service
+  # account, which gha-gke is not allowed to act as.
+  node_config {
+    service_account = var.node_sa_email
+    oauth_scopes    = ["https://www.googleapis.com/auth/cloud-platform"]
+  }
+
   ip_allocation_policy {
     cluster_secondary_range_name  = "pods"
     services_secondary_range_name = "services"
