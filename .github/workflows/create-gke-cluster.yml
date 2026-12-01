@@ -1,0 +1,195 @@
+name: 'Create GKE Cluster (lab)'
+
+on:
+  workflow_dispatch:
+    inputs:
+      ACTION:
+        required: true
+        type: choice
+        description: create or destroy
+        default: create
+        options:
+          - create
+          - destroy
+      GCP_PROJECT_ID:
+        required: true
+        type: choice
+        description: Service project
+        options:
+          - service-prj-singh-lab
+      CLUSTER_NAME:
+        required: true
+        type: string
+        description: "GKE cluster name (e.g. dev-gke)"
+      ENVIRONMENT:
+        required: true
+        type: choice
+        description: Environment label
+        options:
+          - non-prod
+          - prod
+      ZONE:
+        required: true
+        type: choice
+        description: Zone (zonal cluster, cheapest)
+        default: us-east4-a
+        options:
+          - us-east4-a
+          - us-east4-b
+          - us-east4-c
+      HOST_PROJECT:
+        required: true
+        type: choice
+        description: Host VPC project
+        options:
+          - host-prj-singh-lab
+      NODES_SUBNET:
+        required: true
+        type: string
+        description: "GKE subnet (needs secondary ranges named pods and services). One cluster per subnet."
+      MASTER_CIDR:
+        required: true
+        type: string
+        description: "Control-plane /28, must be unique (lab-gke uses 172.16.0.0/28)"
+        default: 172.16.0.16/28
+      NODE_COUNT:
+        required: true
+        type: choice
+        description: Nodes
+        default: '1'
+        options:
+          - '1'
+          - '2'
+          - '3'
+      MACHINE_TYPE:
+        required: true
+        type: choice
+        description: Machine type
+        default: e2-medium
+        options:
+          - e2-medium
+          - e2-standard-2
+      SPOT:
+        required: true
+        type: choice
+        description: "Spot nodes (cheaper, can be reclaimed any time)"
+        default: 'no'
+        options:
+          - 'no'
+          - 'yes'
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  ACTION: ${{ inputs.ACTION }}
+  GCP_PROJECT_ID: ${{ inputs.GCP_PROJECT_ID }}
+  CLUSTER_NAME: ${{ inputs.CLUSTER_NAME }}
+  ZONE: ${{ inputs.ZONE }}
+  HOST_PROJECT: ${{ inputs.HOST_PROJECT }}
+  NODES_SUBNET: ${{ inputs.NODES_SUBNET }}
+  MASTER_CIDR: ${{ inputs.MASTER_CIDR }}
+  NODE_COUNT: ${{ inputs.NODE_COUNT }}
+  TF_BUCKET: singh-tf-state
+  TF_PREFIX: gke/${{ inputs.GCP_PROJECT_ID }}_${{ inputs.CLUSTER_NAME }}
+  TF_VAR_project_id: ${{ inputs.GCP_PROJECT_ID }}
+  TF_VAR_host_project_id: ${{ inputs.HOST_PROJECT }}
+  TF_VAR_cluster_name: ${{ inputs.CLUSTER_NAME }}
+  TF_VAR_zone: ${{ inputs.ZONE }}
+  TF_VAR_nodes_subnet: ${{ inputs.NODES_SUBNET }}
+  TF_VAR_master_cidr: ${{ inputs.MASTER_CIDR }}
+  TF_VAR_node_count: ${{ inputs.NODE_COUNT }}
+  TF_VAR_machine_type: ${{ inputs.MACHINE_TYPE }}
+  TF_VAR_spot: ${{ inputs.SPOT == 'yes' }}
+  TF_VAR_environment: ${{ inputs.ENVIRONMENT }}
+  TF_VAR_node_sa_email: gke-nodes@${{ inputs.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+
+jobs:
+  dry_run:
+    name: "DryRun-${{ inputs.ACTION }}-${{ inputs.CLUSTER_NAME }}"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: auth
+        name: Authenticate to Google Cloud (read-only SA)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.WIF_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Preflight checks
+        if: inputs.ACTION == 'create'
+        run: |
+          chmod +x ./scripts/gke_preflight.sh
+          ./scripts/gke_preflight.sh
+
+      - name: Terraform init
+        working-directory: gke-cluster
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=$TF_BUCKET" \
+            -backend-config="prefix=$TF_PREFIX"
+
+      - name: Terraform plan (nothing is changed)
+        working-directory: gke-cluster
+        run: |
+          FLAG=""
+          if [[ "$ACTION" == "destroy" ]]; then FLAG="-destroy"; fi
+          terraform plan $FLAG -input=false -lock=false -no-color
+
+  apply:
+    name: "Apply-${{ inputs.ACTION }}-${{ inputs.CLUSTER_NAME }}"
+    needs: dry_run
+    runs-on: ubuntu-latest
+    environment: lab-approval
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: auth
+        name: Authenticate to Google Cloud (cluster write SA)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.GKE_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Terraform init
+        working-directory: gke-cluster
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=$TF_BUCKET" \
+            -backend-config="prefix=$TF_PREFIX"
+
+      - name: Terraform apply or destroy
+        working-directory: gke-cluster
+        run: |
+          if [[ "$ACTION" == "destroy" ]]; then
+            terraform destroy -auto-approve -input=false -no-color
+          else
+            terraform apply -auto-approve -input=false -no-color
+          fi
+
+      - name: Show how to connect
+        if: inputs.ACTION == 'create'
+        working-directory: gke-cluster
+        run: |
+          {
+            echo "### Cluster created"
+            echo '```'
+            terraform output -raw get_credentials
+            echo
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
